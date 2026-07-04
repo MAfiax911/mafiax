@@ -279,7 +279,7 @@ footer{text-align:center; margin-top:24px; opacity:.55; font-size:13px; letter-s
 .role-assign-btn:active{transform:scale(.94);}
 .assign-done{color:var(--emerald-bright); font-weight:800; font-size:14px;}
 
-.log-panel{position:fixed; top:0; left:0; height:100%; width:300px; max-width:85vw; background:linear-gradient(170deg,#1c1826f5,#100c16f5); border-right:1px solid #d9b45c40; box-shadow:10px 0 40px #000000a0; z-index:150; transform:translateX(-100%); transition:transform .35s cubic-bezier(.2,.8,.3,1); display:flex; flex-direction:column;}
+.log-panel{position:fixed; top:0; left:0; height:100%; width:440px; max-width:92vw; background:linear-gradient(170deg,#1c1826f5,#100c16f5); border-right:1px solid #d9b45c40; box-shadow:10px 0 40px #000000a0; z-index:150; transform:translateX(-100%); transition:transform .35s cubic-bezier(.2,.8,.3,1); display:flex; flex-direction:column;}
 .log-panel.open{transform:translateX(0);}
 .log-header{display:flex; justify-content:space-between; align-items:center; padding:18px 20px; border-bottom:1px solid #d9b45c33; font-weight:800; color:var(--gold-bright); font-family:'Amiri',serif; font-size:17px;}
 .log-header .modal-close{position:static;}
@@ -1142,7 +1142,8 @@ function endMorning(){
   function resolveKill(p, source=''){
     if(p.dead) return false;
     if(p.protected){
-      nightSummary.push(`🛡️ ${p.name} — استُهدفت بس نجت بالحماية`);
+      nightSummary.push(`🛡️ قتلة فاشلة على ${p.name}${source?' من '+source:''} — حماها الدكتور`);
+      resultLines.push(`🛡️ قتلة فاشلة على ${p.name} — حماها الدكتور`);
       const {x,y,el} = cardCenter(p.id);
       if(el){
         el.classList.add('fx-blocked');
@@ -1883,7 +1884,7 @@ function endVoting(){
     }
     return `${p.name} ⬅ ${targetLabel}`;
   }).join(' | ');
-  logEvent(`📋 تفاصيل التصويت: ${voteDetails}`, null);
+  logEvent(`📋 تفاصيل التصويت: ${voteDetails}`, `📋 تفاصيل التصويت: ${voteDetails}`);
   votingActive = false;
   votes = {};
   document.getElementById('startVoteBtn').style.display = '';
