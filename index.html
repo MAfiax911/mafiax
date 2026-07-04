@@ -453,7 +453,7 @@ footer{text-align:center; margin-top:24px; opacity:.55; font-size:13px; letter-s
         </div>
       </div>
       <div class="limit-row">
-        <span class="limit-label">🃏 حد المجنون</span>
+        <span class="limit-label">🃏 حد المجنون <span id="crazyPhaseLabel" style="opacity:.75; font-size:11px;"></span></span>
         <div class="cnt-controls">
           <button onclick="changeLimit('crazy',1)">+</button>
           <span class="cnt" id="crazyLimitNum">1</span>
@@ -796,6 +796,7 @@ function renderRoundBox(){
   const protectEl = document.getElementById('protectLimitNum');
   const elderEl = document.getElementById('elderLimitNum');
   const crazyEl = document.getElementById('crazyLimitNum');
+  const crazyPhaseEl = document.getElementById('crazyPhaseLabel');
   const spyEl = document.getElementById('spyLimitNum');
   const hunterEl = document.getElementById('hunterLimitNum');
   if(roundEl) roundEl.textContent = roundNumber;
@@ -803,6 +804,7 @@ function renderRoundBox(){
   if(protectEl) protectEl.textContent = protectLimit;
   if(elderEl) elderEl.textContent = elderLimit;
   if(crazyEl) crazyEl.textContent = crazyLimit;
+  if(crazyPhaseEl) crazyPhaseEl.textContent = isCrazyProtectPhase() ? '(هذا الراوند: حماية)' : '(هذا الراوند: قتلة)';
   if(spyEl) spyEl.textContent = spyLimit;
   if(hunterEl) hunterEl.textContent = hunterLimit;
 }
@@ -834,9 +836,9 @@ function renderPlayers(){
   players.forEach(p=>{
     const div = document.createElement('div');
     const isTargeted = p.markedKill || p.markedSpy || p.markedHunter || p.markedCrazy || p.markedElder;
-    div.className = 'card' + (p.dead?' dead':'') + (p.protected?' protected':'') + (isTargeted?' targeted':'');
+    div.className = 'card' + (p.dead?' dead':'') + ((p.protected||p.crazyProtected)?' protected':'') + (isTargeted?' targeted':'');
     div.id = 'card-'+p.id;
-    const markIcons = (p.markedKill?'🎯':'') + (p.markedSpy?'🕵️':'') + (p.markedHunter?'🏹':'') + (p.markedCrazy?'🃏':'') + (p.markedElder?'👁️':'') + (p.protected?'✨':'');
+    const markIcons = (p.markedKill?'🎯':'') + (p.markedSpy?'🕵️':'') + (p.markedHunter?'🏹':'') + (p.markedCrazy?'🃏':'') + (p.markedElder?'👁️':'') + ((p.protected||p.crazyProtected)?'✨':'');
     const badge = p.dead ? '⚰️' : markIcons;
     div.innerHTML = `
       <div class="crack-overlay" id="crack-${p.id}"></div>
@@ -870,11 +872,17 @@ function renderPlayers(){
                 : `<button class="cbtn hunter" onclick="toggleMarkHunter('${p.id}', event)">🏹 صيد</button>`)
         ) : ''}
         ${(!p.dead && hasAliveCrazy) ? (
-          p.markedCrazy
-            ? `<button class="cbtn crazy active" disabled>🃏 هدفه النهائي</button>`
-            : ((crazyUsesTotal + players.filter(pl=>pl.markedCrazy && !pl.dead).length) >= crazyLimit
-                ? `<button class="cbtn crazy" disabled>🃏 ما فيه قتلات متاحة</button>`
-                : `<button class="cbtn crazy" onclick="toggleMarkCrazy('${p.id}', event)">🃏 قتلة مجنون</button>`)
+          isCrazyProtectPhase()
+            ? ((p.crazyProtected)
+                ? `<button class="cbtn crazy active" onclick="toggleMarkCrazy('${p.id}', event)">🃏 إلغاء حماية المجنون</button>`
+                : ((players.filter(pl=>pl.crazyProtected && !pl.dead).length) >= crazyLimit
+                    ? `<button class="cbtn crazy" disabled>🃏 ما فيه حماية متاحة</button>`
+                    : `<button class="cbtn crazy" onclick="toggleMarkCrazy('${p.id}', event)">🃏 حماية مجنون</button>`))
+            : ((p.markedCrazy)
+                ? `<button class="cbtn crazy active" onclick="toggleMarkCrazy('${p.id}', event)">🃏 إلغاء قتلة المجنون</button>`
+                : ((players.filter(pl=>pl.markedCrazy && !pl.dead).length) >= crazyLimit
+                    ? `<button class="cbtn crazy" disabled>🃏 ما فيه قتلات متاحة</button>`
+                    : `<button class="cbtn crazy" onclick="toggleMarkCrazy('${p.id}', event)">🃏 قتلة مجنون</button>`))
         ) : ''}
         <button class="cbtn del" onclick="deletePlayer('${p.id}', event)">حذف</button>
       </div>
@@ -953,7 +961,7 @@ function addPlayer(){
   if(!raw) return;
   const names = raw.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
   names.forEach(name=>{
-    players.push({id: Date.now()+Math.random().toString(16).slice(2), name, dead:false, protected:false, markedKill:false, markedSpy:false, markedHunter:false, markedCrazy:false, markedElder:false, color:selectedColor, role:null, roleRevealed:false});
+    players.push({id: Date.now()+Math.random().toString(16).slice(2), name, dead:false, protected:false, markedKill:false, markedSpy:false, markedHunter:false, markedCrazy:false, crazyProtected:false, markedElder:false, color:selectedColor, role:null, roleRevealed:false});
   });
   input.value='';
   save(); renderPlayers();
@@ -1085,19 +1093,33 @@ function toggleMarkCrazy(id, ev){
   if(!nightActive){ alert('🌙 لازم تبدأ الليل أول من زر "ابدأ الليل"'); return; }
   const p = players.find(p=>p.id===id);
   if(!p || p.dead) return;
-  if(p.markedCrazy){
-    alert('🚫 المجنون اختار هدفه بالفعل وما يقدر يغيره، هذا اختيار نهائي طول اللعبة.');
-    return;
+  if(isCrazyProtectPhase()){
+    // راوند حماية
+    if(!p.crazyProtected){
+      const activeCount = players.filter(pl=>pl.crazyProtected && !pl.dead).length;
+      if(activeCount >= crazyLimit){
+        alert(`🚫 وصل المجنون للحد الأقصى لعدد اللي يقدر يحميهم هذا الراوند (${crazyLimit}).`);
+        return;
+      }
+    }
+    p.crazyProtected = !p.crazyProtected;
+    save();
+    renderPlayers();
+    logEvent(p.crazyProtected ? `🃏 المجنون حمى: ${p.name}` : `↩️ المجنون ألغى حماية ${p.name}`, null);
+  } else {
+    // راوند قتلة
+    if(!p.markedCrazy){
+      const activeCount = players.filter(pl=>pl.markedCrazy && !pl.dead).length;
+      if(activeCount >= crazyLimit){
+        alert(`🚫 وصل المجنون للحد الأقصى لعدد المستهدفين بالقتل هذا الراوند (${crazyLimit}).`);
+        return;
+      }
+    }
+    p.markedCrazy = !p.markedCrazy;
+    save();
+    renderPlayers();
+    logEvent(p.markedCrazy ? `🃏 المجنون استهدف: ${p.name}` : `↩️ المجنون ألغى استهداف ${p.name}`, null);
   }
-  const activeCount = players.filter(pl=>pl.markedCrazy && !pl.dead).length;
-  if(crazyUsesTotal + activeCount >= crazyLimit){
-    alert(`🚫 المجنون استخدم كل قتلاته المتاحة (الحد الكلي طول اللعبة: ${crazyLimit}).`);
-    return;
-  }
-  p.markedCrazy = true;
-  save();
-  renderPlayers();
-  logEvent(`🃏 تحديد هدف المجنون (اختيار نهائي): ${p.name}`, null);
 }
 
 
@@ -1141,9 +1163,10 @@ function endMorning(){
 
   function resolveKill(p, source=''){
     if(p.dead) return false;
-    if(p.protected){
-      nightSummary.push(`🛡️ قتلة فاشلة على ${p.name}${source?' من '+source:''} — حماها الدكتور`);
-      resultLines.push(`🛡️ قتلة فاشلة على ${p.name} — حماها الدكتور`);
+    if(p.protected || p.crazyProtected){
+      const protector = p.protected ? 'الدكتور' : 'المجنون';
+      nightSummary.push(`🛡️ قتلة فاشلة على ${p.name}${source?' من '+source:''} — حماه ${protector}`);
+      resultLines.push(`🛡️ قتلة فاشلة على ${p.name} — حماه ${protector}`);
       const {x,y,el} = cardCenter(p.id);
       if(el){
         el.classList.add('fx-blocked');
@@ -1239,6 +1262,7 @@ function endMorning(){
     p.markedKill = false;
     p.protected = false;
     p.markedCrazy = false;
+    p.crazyProtected = false;
     p.markedHunter = false;
     p.markedSpy = false;
     p.markedElder = false;
@@ -1667,6 +1691,11 @@ let voteRevealEnabled = JSON.parse(localStorage.getItem('veo_voteReveal')||'null
 
 function isMafiaRole(roleName){
   return !!(roleName && roleName.indexOf('مافيا') !== -1);
+}
+
+// المجنون: راوند حماية ثم راوند قتلة بالتناوب، ويبدأ دايمًا بالحماية (الراوند الفردي = حماية، الزوجي = قتلة)
+function isCrazyProtectPhase(){
+  return roundNumber % 2 === 1;
 }
 
 /* ---- Win condition ---- */
@@ -2101,20 +2130,37 @@ function handleHostMessage(conn, data){
       conn.send({type:'crazyResult', success:false, message:'الهدف مو متاح'});
       return;
     }
-    if(target.markedCrazy){
-      conn.send({type:'crazyResult', success:false, message:'🚫 اخترت هدفك بالفعل، هذا اختيار نهائي طول اللعبة'});
+    if(!isCrazyProtectPhase() && target.id === crazy.id){
+      conn.send({type:'crazyResult', success:false, message:'ما تقدر تستهدف نفسك بالقتل'});
       return;
     }
-    const activeCount = players.filter(pl=>pl.markedCrazy && !pl.dead).length;
-    if(crazyUsesTotal + activeCount >= crazyLimit){
-      conn.send({type:'crazyResult', success:false, message:`🚫 استخدمت كل قتلاتك المتاحة (الحد الكلي: ${crazyLimit})`});
-      return;
+    if(isCrazyProtectPhase()){
+      if(!target.crazyProtected){
+        const activeCount = players.filter(pl=>pl.crazyProtected && !pl.dead).length;
+        if(activeCount >= crazyLimit){
+          conn.send({type:'crazyResult', success:false, message:`🚫 وصلت الحد الأقصى للحماية هذا الراوند (${crazyLimit})`});
+          return;
+        }
+      }
+      target.crazyProtected = !target.crazyProtected;
+      save();
+      renderPlayers();
+      logEvent(target.crazyProtected ? `🃏 المجنون حمى: ${target.name}` : `↩️ المجنون ألغى حماية ${target.name}`, null);
+      broadcastState();
+    } else {
+      if(!target.markedCrazy){
+        const activeCount = players.filter(pl=>pl.markedCrazy && !pl.dead).length;
+        if(activeCount >= crazyLimit){
+          conn.send({type:'crazyResult', success:false, message:`🚫 وصلت الحد الأقصى للقتل هذا الراوند (${crazyLimit})`});
+          return;
+        }
+      }
+      target.markedCrazy = !target.markedCrazy;
+      save();
+      renderPlayers();
+      logEvent(target.markedCrazy ? `🃏 المجنون استهدف: ${target.name}` : `↩️ المجنون ألغى استهداف ${target.name}`, null);
+      broadcastState();
     }
-    target.markedCrazy = true;
-    save();
-    renderPlayers();
-    logEvent(`🃏 تحديد هدف المجنون (اختيار نهائي): ${target.name}`, null);
-    broadcastState();
   } else if(data.type === 'castVote'){
     const entry = hostConns[conn.peer];
     if(!entry || !entry.playerId || !votingActive) return;
@@ -2187,8 +2233,8 @@ function buildStateFor(playerId){
     spyInfo: isSpy ? {limit:spyLimit, marked: players.filter(p=>p.markedSpy && !p.dead).length} : null,
     hunterTargets: (isHunter && nightActive) ? players.filter(p=>!p.dead && p.id!==self.id).map(p=>({id:p.id,name:p.name, marked:!!p.markedHunter})) : [],
     hunterInfo: isHunter ? {limit:hunterLimit, marked: players.filter(p=>p.markedHunter && !p.dead).length, usedTotal:hunterUsesTotal} : null,
-    crazyTargets: (isCrazy && nightActive) ? players.filter(p=>!p.dead && p.id!==self.id).map(p=>({id:p.id,name:p.name, marked:!!p.markedCrazy})) : [],
-    crazyInfo: isCrazy ? {limit:crazyLimit, marked: players.filter(p=>p.markedCrazy && !p.dead).length, usedTotal:crazyUsesTotal} : null,
+    crazyTargets: (isCrazy && nightActive) ? players.filter(p=>!p.dead && (isCrazyProtectPhase() || p.id!==self.id)).map(p=>({id:p.id,name:p.name, marked: isCrazyProtectPhase() ? !!p.crazyProtected : !!p.markedCrazy})) : [],
+    crazyInfo: isCrazy ? {limit:crazyLimit, marked: players.filter(p=> (isCrazyProtectPhase() ? p.crazyProtected : p.markedCrazy) && !p.dead).length, phase: isCrazyProtectPhase() ? 'protect' : 'kill'} : null,
     mafiaTeam: inMafiaChat ? players.filter(p=>(isMafiaRole(p.role) || p.spyJoinedMafia) && p.id !== self.id).map(p=>({id:p.id, name:p.name, dead:p.dead, isSpy:p.role==='جاسوس'})) : null,
     mafiaChat: inMafiaChat ? mafiaChatMessages.slice(-50) : null,
     night: {active: nightActive},
@@ -2509,21 +2555,20 @@ function renderPlayerState(state){
   }
 
   if(state.isCrazy && self && !self.dead){
-    html += `<div class="pv-kill-panel crazy-panel"><div class="pv-section-title" style="margin-top:0">🃏 اختر ضحيتك (اختيار نهائي طول اللعبة)</div>`;
-    const remaining = state.crazyInfo ? (state.crazyInfo.limit - state.crazyInfo.usedTotal) : 0;
-    const alreadyPicked = state.crazyTargets && state.crazyTargets.some(t=>t.marked);
+    const isProtectPhase = state.crazyInfo && state.crazyInfo.phase === 'protect';
+    const panelTitle = isProtectPhase ? '🃏 اختر من تحميه هذا الراوند (تقدر تحمي نفسك)' : '🃏 اختر ضحيتك هذا الراوند';
+    html += `<div class="pv-kill-panel crazy-panel"><div class="pv-section-title" style="margin-top:0">${panelTitle}</div>`;
     if(state.crazyInfo){
-      html += `<div class="pv-kill-count">القتلات المتاحة: ${remaining}</div>`;
+      html += `<div class="pv-kill-count">${isProtectPhase?'محميين':'مستهدفين'}: ${state.crazyInfo.marked} / ${state.crazyInfo.limit}</div>`;
     }
     if(!state.crazyTargets || state.crazyTargets.length === 0){
       html += `<div class="pv-status" style="padding:6px 0">ما فيه أهداف متاحة</div>`;
-    } else if(remaining <= 0 && !alreadyPicked){
-      html += `<div class="pv-status" style="padding:6px 0">🚫 استخدمت قتلتك الوحيدة طول اللعبة</div>`;
     } else {
       html += state.crazyTargets.map(t=>{
-        if(t.marked) return `<button class="pv-vote-btn picked" disabled>🃏 هدفك النهائي: ${t.name}</button>`;
-        if(alreadyPicked) return `<button class="pv-vote-btn" disabled>${t.name}</button>`;
-        return `<button class="pv-vote-btn" onclick="pvCrazy('${t.id}')">قتلة ${t.name}</button>`;
+        if(isProtectPhase){
+          return `<button class="pv-protect-btn${t.marked?' marked':''}" onclick="pvCrazy('${t.id}')">${t.marked?'🛡️ إلغاء حماية ':'حماية '}${t.id===self.id?'(نفسك) ':''}${t.name}</button>`;
+        }
+        return `<button class="pv-vote-btn${t.marked?' picked':''}" onclick="pvCrazy('${t.id}')">${t.marked?'🃏 إلغاء استهداف ':'قتلة '}${t.name}</button>`;
       }).join('');
     }
     html += `</div>`;
