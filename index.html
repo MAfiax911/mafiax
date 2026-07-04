@@ -5,7 +5,7 @@
 <title>مافيا VEO</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
 <style>
 :root{
   --bg-deep:#0b0710; --bg-wine:#1c0f1a; --bg-navy:#0e1224;
@@ -655,12 +655,14 @@ let crazyUsesTotal = JSON.parse(localStorage.getItem('veo_crazyUsesTotal')||'nul
 let hunterUsesTotal = JSON.parse(localStorage.getItem('veo_hunterUsesTotal')||'null') ?? 0;
 let gameEnded = false;
 let gameEndedInfo = null;
+let lastProtectedIds = JSON.parse(localStorage.getItem('veo_lastProtectedIds')||'null') || [];
 
 function save(){
   localStorage.setItem('veo_roles', JSON.stringify(roles));
   localStorage.setItem('veo_players', JSON.stringify(players));
   localStorage.setItem('veo_killLimit', JSON.stringify(killLimit));
   localStorage.setItem('veo_protectLimit', JSON.stringify(protectLimit));
+  localStorage.setItem('veo_lastProtectedIds', JSON.stringify(lastProtectedIds));
   localStorage.setItem('veo_round', JSON.stringify(roundNumber));
   localStorage.setItem('veo_elderLimit', JSON.stringify(elderLimit));
   localStorage.setItem('veo_spyLimit', JSON.stringify(spyLimit));
@@ -1007,6 +1009,10 @@ function toggleMarkProtect(id, ev){
   const p = players.find(p=>p.id===id);
   if(!p || p.dead) return;
   if(!p.protected){
+    if(lastProtectedIds.includes(id)){
+      alert(`🚫 ${p.name} تحمى الليلة اللي فاتت، ما يقدر الدكتور يحميه ليلتين متتاليتين.`);
+      return;
+    }
     const activeCount = players.filter(pl=>pl.protected && !pl.dead).length;
     if(activeCount >= protectLimit){
       alert(`🚫 وصلت الحد الأقصى لعدد اللي الدكتور يقدر يحميهم هذا الراوند (${protectLimit}). زد الحد من صندوق الراوند لو تبي تحمي أكثر.`);
@@ -1227,6 +1233,7 @@ function endMorning(){
     }
   }
 
+  lastProtectedIds = players.filter(p=>p.protected && !p.dead).map(p=>p.id);
   players.forEach(p=>{
     p.markedKill = false;
     p.protected = false;
@@ -1285,6 +1292,7 @@ function deletePlayer(id, ev){
 
 function clearAll(){
   players = [];
+  lastProtectedIds = [];
   elderUsesThisRound = 0;
   spyUsesThisRound = 0;
   crazyUsesTotal = 0;
@@ -1310,6 +1318,7 @@ function resetEverything(){
   roles = DEFAULT_ROLES.map(r=>({...r}));
   killLimit = 1;
   protectLimit = 1;
+  lastProtectedIds = [];
   elderLimit = 1;
   spyLimit = 1;
   crazyLimit = 1;
@@ -1746,7 +1755,15 @@ function startHosting(){
   if(typeof Peer === 'undefined'){ alert('تعذر تحميل مكتبة الاتصال، تأكد من وجود إنترنت.'); return; }
   roomCode = generateRoomCode();
   document.getElementById('hostBtn').textContent = '⏳ يتم التفعيل...';
-  hostPeer = new Peer('veo-mafia-'+roomCode, {config: PEER_ICE_CONFIG});
+  try{
+    hostPeer = new Peer('veo-mafia-'+roomCode, {config: PEER_ICE_CONFIG, debug: 2});
+  }catch(e){
+    console.error(e);
+    alert('فشل تفعيل البث الأونلاين: ' + (e && e.message ? e.message : e));
+    document.getElementById('hostBtn').textContent = 'تشغيل الاستضافة';
+    hostPeer = null;
+    return;
+  }
   hostPeer.on('open', ()=>{
     hosting = true;
     document.getElementById('hostBtn').style.display = 'none';
@@ -1775,7 +1792,8 @@ function startHosting(){
     if(err.type === 'unavailable-id'){
       hostPeer = null; startHosting(); // retry with a new code
     } else {
-      alert('صار خطأ بالاتصال الأونلاين: ' + err.type);
+      alert('صار خطأ بالاتصال الأونلاين: ' + err.type + (err.message ? ('\n' + err.message) : ''));
+      document.getElementById('hostBtn').textContent = 'تشغيل الاستضافة';
     }
   });
   hostPeer.on('disconnected', ()=>{
@@ -1960,6 +1978,10 @@ function handleHostMessage(conn, data){
       return;
     }
     if(!target.protected){
+      if(lastProtectedIds.includes(target.id)){
+        conn.send({type:'protectResult', success:false, message:`🚫 ${target.name} تحمى الليلة اللي فاتت، ما تقدر تحميه ليلتين متتاليتين`});
+        return;
+      }
       const activeCount = players.filter(pl=>pl.protected && !pl.dead).length;
       if(activeCount >= protectLimit){
         conn.send({type:'protectResult', success:false, message:`🚫 وصلتوا الحد الأقصى للحماية هذا الراوند (${protectLimit})`});
